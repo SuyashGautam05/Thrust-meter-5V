@@ -1,0 +1,163 @@
+<!-- Graph Page -->
+<div class="graph-container">
+  <!-- Connection Panel -->
+  <div class="connection-panel">
+    <h2>Serial Connection</h2>
+    <div class="connection-controls">
+      <div class="form-group">
+        <label for="com-port">Select Port</label>
+        <select id="com-port" class="form-control">
+          <option value="">Select Port</option>
+        </select>
+      </div>
+      
+      <div class="form-group">
+        <label for="baud-rate">Baud Rate</label>
+        <select id="baud-rate" class="form-control">
+          <option value="9600">9600</option>
+          <option value="19200">19200</option>
+          <option value="38400">38400</option>
+          <option value="57600">57600</option>
+          <option value="115200" selected>115200</option>
+        </select>
+      </div>
+      
+      <div class="button-group">
+        <button id="refresh-btn" class="btn btn-secondary">Refresh Ports</button>
+        <button id="connect-btn" class="btn btn-success">Connect</button>
+        <button id="disconnect-btn" class="btn btn-danger" style="display: none;">Disconnect</button>
+        <button id="start-btn" class="btn btn-primary" disabled>Start</button>
+        <button id="stop-btn" class="btn btn-warning" disabled>Stop</button>
+      </div>
+      
+      <div class="live-values">
+        <div class="value-display">
+          <span class="value-label">Thrust:</span>
+          <span class="value-data" id="live-thrust">0.00</span>
+          <span class="value-unit">gm</span>
+        </div>
+        <div class="value-display">
+          <span class="value-label">Temp:</span>
+          <span class="value-data" id="live-temp">0.0</span>
+          <span class="value-unit">°C</span>
+        </div>
+        <div class="value-display">
+          <span class="value-label">RPM:</span>
+          <span class="value-data" id="live-rpm">0</span>
+        </div>
+      </div>
+    </div>
+    
+    <div class="connection-status">
+      <span class="status-indicator disconnected" id="status-indicator"></span>
+      <span id="status-text">Disconnected</span>
+    </div>
+  </div>
+
+  <!-- Control Panel -->
+  <div class="control-panel">
+    <h2>Control Panel</h2>
+    
+    <div class="control-section">
+      <!-- Left Side - Slider -->
+      <div class="slider-side">
+        <div class="checkbox-group">
+          <label>
+            <input type="checkbox" id="enable-control">
+            Enable
+          </label>
+        </div>
+        
+        <div class="slider-container">
+          <label for="thrust-slider">Thrust Control: <span id="slider-value">0</span>%</label>
+          <div class="slider-wrapper">
+            <span class="slider-label-top">100%</span>
+            <input type="range" id="thrust-slider" class="slider" min="0" max="100" value="0" disabled>
+            <span class="slider-label-bottom">0%</span>
+          </div>
+          <button id="slider-stop-btn" class="btn btn-danger btn-slider-stop" disabled>Emergency Stop</button>
+        </div>
+      </div>
+      
+      <!-- Right Side - Info and Calibration -->
+      <div class="info-side">
+        <div class="control-info">
+          <h4>System Control Remark:</h4>
+          <ul>
+            <li>Use the vertical slider to control output value (0-100%)</li>
+            <li>Slider is disabled by default - check "Enable" to activate</li>
+            <li>Current slider value is sent immediately when slider is released</li>
+            <li><strong style="color: #f44336;">Make sure remove the propeller before calibrating the ESC</strong></li>
+            <li>Use calibration button to calibrate the system</li>
+            <li>Press the stop button for emergency stop</li>
+          </ul>
+        </div>
+        
+        <div class="control-buttons">
+          <button id="calibrate-btn" class="btn btn-warning" disabled>Calibration</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Action Buttons -->
+  <div class="action-panel">
+    <div class="action-group">
+      <h3>Data Logging</h3>
+      <div class="button-row">
+        <button id="start-logging-btn" class="btn btn-success" disabled>Start Logging</button>
+        <button id="stop-logging-btn" class="btn btn-danger" disabled>Stop Logging</button>
+        <button id="download-btn" class="btn btn-info">Download CSV</button>
+      </div>
+    </div>
+    <button id="tare-btn" class="btn btn-danger btn-tare" disabled>Tare</button>
+    <button id="reset-btn" class="btn btn-secondary">Reset</button>
+  </div>
+
+  <!-- Real-time Monitoring -->
+  <div class="monitoring-panel">
+    <h2>Real-time Monitoring</h2>
+    <div class="data-rate">Data Rate: <span id="data-rate">0.0</span> Hz</div>
+    
+    <div class="graphs-grid">
+      <!-- Thrust Graph -->
+      <div class="graph-card">
+        <div class="graph-header">
+          <h3>Thrust</h3>
+          <label class="show-checkbox">
+            <input type="checkbox" id="check-thrust" checked> Show
+          </label>
+        </div>
+        <div class="graph-canvas-container" id="graph-container-thrust">
+          <canvas id="canvas-thrust"></canvas>
+        </div>
+      </div>
+      
+      <!-- Temperature Graph -->
+      <div class="graph-card">
+        <div class="graph-header">
+          <h3>Temperature</h3>
+          <label class="show-checkbox">
+            <input type="checkbox" id="check-temp" checked> Show
+          </label>
+        </div>
+        <div class="graph-canvas-container" id="graph-container-temp">
+          <canvas id="canvas-temp"></canvas>
+        </div>
+      </div>
+      
+      <!-- RPM Graph -->
+      <div class="graph-card">
+        <div class="graph-header">
+          <h3>RPM</h3>
+          <label class="show-checkbox">
+            <input type="checkbox" id="check-rpm" checked> Show
+          </label>
+        </div>
+        <div class="graph-canvas-container" id="graph-container-rpm">
+          <canvas id="canvas-rpm"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
