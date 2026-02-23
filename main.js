@@ -27,11 +27,13 @@ function createWindow() {
     height: 800,
     minWidth: 800,
     minHeight: 600,
+    icon: path.join(__dirname, 'assets', 'logo.ico'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
       contextIsolation: true,
-      enableRemoteModule: false
+      enableRemoteModule: false,
+      devTools: true
     },
     backgroundColor: '#f5f5f5',
     show: false
@@ -39,6 +41,7 @@ function createWindow() {
 
   mainWindow.loadFile('index.html');
   
+  // Show dev tools only in development mode
   if (isDev) {
     mainWindow.webContents.openDevTools();
     require('electron-reload')(__dirname, {
@@ -91,13 +94,15 @@ ipcMain.handle('load-page', async (event, pageName) => {
 // IPC handler for listing serial ports
 ipcMain.handle('list-serial-ports', async () => {
   try {
-    console.log('Attempting to list serial ports...');
+    console.log('=== SERIAL PORT DETECTION STARTED ===');
+    console.log('Platform:', process.platform);
     
     // Try using serialport module if available
     if (SerialPort) {
       try {
+        console.log('Attempting SerialPort.list()...');
         const ports = await SerialPort.list();
-        console.log('Ports found via serialport module:', ports);
+        console.log('SerialPort.list() returned:', ports);
         
         // Filter out Bluetooth devices
         const validPorts = ports.filter(port => {
@@ -112,29 +117,33 @@ ipcMain.handle('list-serial-ports', async () => {
         
         console.log('Valid ports after filtering:', validPorts);
         
-        if (validPorts.length > 0) {
+        if (validPorts && validPorts.length > 0) {
+          console.log('SerialPort method succeeded, returning ports:', validPorts);
           return validPorts;
         }
       } catch (error) {
-        console.error('Error with SerialPort.list():', error.message);
+        console.error('SerialPort.list() error:', error.message);
       }
+    } else {
+      console.warn('SerialPort module not available');
     }
     
     // Fallback methods based on platform
     if (process.platform === 'win32') {
-      console.log('Using Windows fallback method...');
+      console.log('Windows detected, using Windows-specific detection...');
       return await getWindowsPorts();
     } else if (process.platform === 'linux') {
-      console.log('Using Linux fallback method...');
+      console.log('Linux detected, using Linux-specific detection...');
       return getLinuxPorts();
     } else if (process.platform === 'darwin') {
-      console.log('Using macOS fallback method...');
+      console.log('macOS detected, using macOS-specific detection...');
       return getMacPorts();
     }
     
+    console.warn('No platform-specific method found');
     return [];
   } catch (error) {
-    console.error('Error listing serial ports:', error);
+    console.error('=== ERROR IN SERIAL PORT DETECTION ===', error.message, error.stack);
     return [];
   }
 });
@@ -142,45 +151,128 @@ ipcMain.handle('list-serial-ports', async () => {
 // Windows fallback method
 function getWindowsPorts() {
   return new Promise((resolve) => {
-    // Try using full path to powershell
-    const powershellPath = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
-    exec(`"${powershellPath}" -Command "Get-WmiObject -Class Win32_SerialPort | Select-Object Name, Description"`, { timeout: 5000 }, (error, stdout) => {
-      if (error) {
-        console.error('PowerShell method failed, trying WMIC:', error);
-        // Fallback to WMIC
-        exec('wmic path win32_serialport get name,description', { timeout: 5000 }, (error2, stdout2) => {
-          if (error2) {
-            console.error('WMIC failed, trying registry method:', error2);
-            // Final fallback: check registry for COM ports
-            getWindowsPortsFromRegistry(resolve);
-            return;
-          }
-          parseWmicOutput(stdout2, resolve);
-        });
+    console.log('Starting Windows port detection sequence...');
+    
+    // Try registry method first (most reliable for packaged apps)
+    console.log('Step 1: Trying Windows Registry method...');
+    getWindowsPortsFromRegistry((ports) => {
+      if (ports && Array.isArray(ports) && ports.length > 0) {
+        console.log('✓ Registry method succeeded, found ports:', ports);
+        resolve(ports);
         return;
       }
       
-      const lines = stdout.split('\n').filter(line => line.trim() !== '');
-      const ports = [];
-      
-      lines.forEach(line => {
-        const match = line.match(/COM\d+/);
-        if (match) {
-          ports.push({
-            path: match[0],
-            manufacturer: line.includes('USB') ? 'USB Serial' : 'Serial Device'
+      console.log('✗ Registry method returned no ports, trying method 2...');
+      // Try PowerShell GET-WMI method
+      console.log('Step 2: Trying PowerShell WMI method...');
+      const powershellPath = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+      exec(`"${powershellPath}" -NoProfile -Command "Get-WmiObject -Class Win32_SerialPort -ErrorAction SilentlyContinue | Select-Object Name, Description | Format-List"`, { timeout: 5000 }, (error, stdout) => {
+        if (error) {
+          console.error('✗ PowerShell WMI method failed:', error.message);
+        } else if (stdout) {
+          console.log('PowerShell output received, attempting to parse...');
+          const lines = stdout.split('\n');
+          const ports = [];
+          lines.forEach(line => {
+            const match = line.match(/Name\s*:\s*(COM\d+)/i);
+            if (match) {
+              console.log('✓ Found port via PowerShell:', match[1]);
+              ports.push({
+                path: match[1],
+                manufacturer: 'Serial Device'
+              });
+            }
           });
+          if (ports.length > 0) {
+            console.log('✓ PowerShell method succeeded, found ports:', ports);
+            resolve(ports);
+            return;
+          }
         }
+        
+        console.log('✗ PowerShell WMI method returned no ports, trying method 3...');
+        // Try WMIC method
+        console.log('Step 3: Trying WMIC method...');
+        exec('wmic path win32_serialport get name,description 2>&1', { timeout: 5000 }, (error2, stdout2) => {
+          if (!error2 && stdout2) {
+            console.log('WMIC output received, attempting to parse...');
+            parseWmicOutput(stdout2, (ports) => {
+              if (ports && ports.length > 0) {
+                console.log('✓ WMIC method succeeded, found ports:', ports);
+                resolve(ports);
+                return;
+              }
+              
+              console.log('✗ WMIC method returned no ports, trying method 4...');
+              // Try PowerShell device enum
+              console.log('Step 4: Trying PowerShell device enumeration...');
+              exec(`"${powershellPath}" -NoProfile -Command "Get-ChildItem -Path 'HKLM:\\\\HARDWARE\\\\DEVICEMAP\\\\SERIALCOMM' -ErrorAction SilentlyContinue | ForEach-Object { $_.GetValue($_) }"`, { timeout: 5000 }, (error3, stdout3) => {
+                if (!error3 && stdout3) {
+                  const comPorts = stdout3.split('\n').map(line => line.trim()).filter(line => line.startsWith('COM'));
+                  if (comPorts.length > 0) {
+                    const ports = comPorts.map(path => ({
+                      path: path,
+                      manufacturer: 'Serial Device'
+                    }));
+                    console.log('✓ PowerShell device enum succeeded, found ports:', ports);
+                    resolve(ports);
+                    return;
+                  }
+                }
+                
+                console.log('✗ Device enum failed, trying method 5 (FS scan)...');
+                // Final fallback: scan for accessible COM ports
+                console.log('Step 5: Scanning file system for COM ports...');
+                getScanComPorts((ports) => {
+                  if (ports && ports.length > 0) {
+                    console.log('✓ FS scan succeeded, found ports:', ports);
+                  } else {
+                    console.log('✗ FS scan found no ports - no COM devices detected');
+                  }
+                  resolve(ports);
+                });
+              });
+            });
+          } else {
+            console.error('✗ WMIC method failed:', error2?.message || 'No output');
+            console.log('✗ WMIC error, trying method 4 (PowerShell device enum)...');
+            // Try PowerShell device enum
+            console.log('Step 4: Trying PowerShell device enumeration...');
+            exec(`"${powershellPath}" -NoProfile -Command "Get-ChildItem -Path 'HKLM:\\\\HARDWARE\\\\DEVICEMAP\\\\SERIALCOMM' -ErrorAction SilentlyContinue | ForEach-Object { $_.GetValue($_) }"`, { timeout: 5000 }, (error3, stdout3) => {
+              if (!error3 && stdout3) {
+                const comPorts = stdout3.split('\n').map(line => line.trim()).filter(line => line.startsWith('COM'));
+                if (comPorts.length > 0) {
+                  const ports = comPorts.map(path => ({
+                    path: path,
+                    manufacturer: 'Serial Device'
+                  }));
+                  console.log('✓ PowerShell device enum succeeded, found ports:', ports);
+                  resolve(ports);
+                  return;
+                }
+              }
+              
+              console.log('✗ Device enum failed, trying method 5 (FS scan)...');
+              // Final fallback: scan for accessible COM ports
+              console.log('Step 5: Scanning file system for COM ports...');
+              getScanComPorts((ports) => {
+                if (ports && ports.length > 0) {
+                  console.log('✓ FS scan succeeded, found ports:', ports);
+                } else {
+                  console.log('✗ FS scan found no ports - no COM devices detected');
+                }
+                resolve(ports);
+              });
+            });
+          }
+        });
       });
-      
-      console.log('Windows PowerShell ports:', ports);
-      resolve(ports);
     });
   });
 }
 
 // Registry method for getting COM ports (most reliable in packaged app)
-function getWindowsPortsFromRegistry(resolve) {
+function getWindowsPortsFromRegistry(callback) {
   try {
     const Registry = require('winreg');
     const regKey = new Registry({
@@ -190,52 +282,63 @@ function getWindowsPortsFromRegistry(resolve) {
     
     regKey.values((err, items) => {
       if (err) {
-        console.error('Registry read failed:', err);
-        resolve([]);
+        console.error('Registry read error:', err.message);
+        callback([]);
         return;
       }
       
-      const ports = items.map(item => ({
-        path: item.value,
-        manufacturer: 'Serial Device'
-      }));
+      if (!items || items.length === 0) {
+        console.log('No items found in registry');
+        callback([]);
+        return;
+      }
       
-      console.log('Windows Registry ports:', ports);
-      resolve(ports);
+      const ports = items.map(item => {
+        console.log('Registry item:', item.name, '=', item.value);
+        return {
+          path: item.value,
+          manufacturer: 'Serial Device'
+        };
+      });
+      
+      console.log('Windows Registry ports found:', ports);
+      callback(ports);
     });
   } catch (error) {
-    console.error('Registry method not available, returning empty array:', error);
-    // Last resort: scan for common COM ports
-    getScanComPorts(resolve);
+    console.error('Registry method error:', error.message);
+    // Scan common COM ports as last resort
+    getScanComPorts(callback);
   }
 }
 
 // Scan common COM ports if all else fails
-function getScanComPorts(resolve) {
+function getScanComPorts(callback) {
   const fs = require('fs');
   const ports = [];
   
-  // Check COM1 through COM256
-  for (let i = 1; i <= 256; i++) {
+  console.log('Scanning for available COM ports...');
+  // Check COM1 through COM50 (reasonable range for most systems)
+  for (let i = 1; i <= 50; i++) {
     const comPort = `COM${i}`;
     try {
-      // Try to access the port
+      // Try to open the port using fs
       const handle = fs.openSync(`\\\\.\\${comPort}`, 'r');
       fs.closeSync(handle);
+      console.log(`Found COM port: ${comPort}`);
       ports.push({
         path: comPort,
         manufacturer: 'Serial Device'
       });
     } catch (e) {
-      // Port doesn't exist or can't be accessed
+      // Port doesn't exist or can't be accessed - that's fine, just skip
     }
   }
   
-  console.log('Windows scanned ports:', ports);
-  resolve(ports);
+  console.log('Windows scanned ports result:', ports);
+  callback(ports);
 }
 
-function parseWmicOutput(stdout, resolve) {
+function parseWmicOutput(stdout, callback) {
   const lines = stdout.split('\n').filter(line => line.trim() !== '');
   const ports = [];
   
@@ -247,6 +350,7 @@ function parseWmicOutput(stdout, resolve) {
     // Extract COM port
     const match = line.match(/COM\d+/);
     if (match) {
+      console.log(`WMIC found port: ${match[0]}`);
       ports.push({
         path: match[0],
         manufacturer: line.includes('USB') ? 'USB Serial' : 'Serial Device'
@@ -254,8 +358,8 @@ function parseWmicOutput(stdout, resolve) {
     }
   }
   
-  console.log('Windows WMIC ports:', ports);
-  resolve(ports);
+  console.log('Windows WMIC ports result:', ports);
+  callback(ports);
 }
 
 // Linux fallback method

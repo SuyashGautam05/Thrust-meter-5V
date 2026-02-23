@@ -37,16 +37,8 @@ document.addEventListener('DOMContentLoaded', () => {
       // Load page-specific script if it exists
       loadPageScript(pageName);
       
-      // Wait a moment for the DOM to settle
-      await new Promise(resolve => setTimeout(resolve, 50));
-      
-      // Dispatch custom event for page load
-      const event = new CustomEvent('pageLoaded', {
-        detail: { pageName: pageName }
-      });
-      document.dispatchEvent(event);
-      
-      console.log(`Page ${pageName} loaded successfully and event dispatched`);
+      // Note: The pageLoaded event is now dispatched from loadPageScript
+      // after the script has been fully loaded (or if no script is needed)
     } catch (error) {
       console.error('Error loading page:', error);
       pageContent.innerHTML = `
@@ -72,6 +64,14 @@ document.addEventListener('DOMContentLoaded', () => {
     
     if (!scriptsToLoad.includes(pageName)) {
       console.log(`No script needed for ${pageName} page`);
+      // Still dispatch the event even if no script is needed
+      setTimeout(() => {
+        const event = new CustomEvent('pageLoaded', {
+          detail: { pageName: pageName }
+        });
+        document.dispatchEvent(event);
+        console.log(`Page ${pageName} loaded successfully and event dispatched (no script)`);
+      }, 50);
       return;
     }
 
@@ -83,10 +83,26 @@ document.addEventListener('DOMContentLoaded', () => {
     
     script.onerror = () => {
       console.warn(`Script not found: ${scriptPath} (this may be intentional)`);
+      // Still dispatch event even if script fails to load
+      setTimeout(() => {
+        const event = new CustomEvent('pageLoaded', {
+          detail: { pageName: pageName }
+        });
+        document.dispatchEvent(event);
+        console.log(`Page ${pageName} event dispatched (script failed to load)`);
+      }, 50);
     };
     
     script.onload = () => {
-      console.log(`Script loaded successfully for ${pageName} page`);
+      console.log(`Script loaded successfully: ${scriptPath}`);
+      // Dispatch event AFTER the script has loaded
+      setTimeout(() => {
+        const event = new CustomEvent('pageLoaded', {
+          detail: { pageName: pageName }
+        });
+        document.dispatchEvent(event);
+        console.log(`Page ${pageName} loaded successfully and event dispatched (after script load)`);
+      }, 50);
     };
     
     document.body.appendChild(script);

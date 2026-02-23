@@ -3,12 +3,22 @@ let graphInitialized = false;
 document.addEventListener('pageLoaded', (e) => {
   if (e.detail.pageName === 'graph' && !graphInitialized) {
     console.log('Graph page loaded event received');
-    setTimeout(initGraphPage, 100);
+    // Wait a bit longer to ensure Chart.js is loaded
+    setTimeout(initGraphPage, 200);
   }
 });
 
 function initGraphPage() {
   console.log('Initializing graph page...');
+  
+  // Check if Chart library is loaded
+  if (typeof Chart === 'undefined') {
+    console.warn('Chart.js not ready yet, retrying...');
+    setTimeout(initGraphPage, 200);
+    return;
+  }
+  
+  console.log('Chart.js is available, proceeding...');
   
   // DOM Elements
   const comPortSelect = document.getElementById('com-port');
@@ -54,6 +64,7 @@ function initGraphPage() {
   let lastDataTime = Date.now();
   let dataCount = 0;
   let dataRateInterval = null;
+  let isFirstThrustValue = true;  // Track if this is the first thrust value
   
   // Graph configuration - now only 3 parameters
   const graphConfigs = {
@@ -192,31 +203,47 @@ function initGraphPage() {
     try {
       comPortSelect.innerHTML = '<option value="">Loading...</option>';
       
-      if (!window.electronAPI || !window.electronAPI.listSerialPorts) {
-        throw new Error('electronAPI not available');
+      if (!window.electronAPI) {
+        throw new Error('electronAPI not available - IPC bridge not initialized');
       }
       
+      if (!window.electronAPI.listSerialPorts) {
+        throw new Error('listSerialPorts method not available in electronAPI');
+      }
+      
+      console.log('Calling electronAPI.listSerialPorts()...');
       const ports = await window.electronAPI.listSerialPorts();
-      console.log('Received ports:', ports);
+      console.log('Received ports from IPC:', ports, 'Type:', typeof ports, 'Length:', Array.isArray(ports) ? ports.length : 'N/A');
       
       comPortSelect.innerHTML = '<option value="">Select Port</option>';
       
-      if (!ports || ports.length === 0) {
+      if (!ports || !Array.isArray(ports)) {
+        console.warn('Ports is not an array:', ports);
+        showNotification('Invalid response from serial port detection', 'warning');
+        return;
+      }
+      
+      if (ports.length === 0) {
         console.warn('No ports found');
         showNotification('No COM ports found. Make sure your device is connected.', 'warning');
         return;
       }
       
-      ports.forEach((port) => {
+      console.log(`Found ${ports.length} port(s), adding to dropdown...`);
+      ports.forEach((port, index) => {
+        console.log(`Port ${index}:`, port);
         const option = document.createElement('option');
         option.value = port.path;
         option.textContent = `${port.path}${port.manufacturer ? ' - ' + port.manufacturer : ''}`;
         comPortSelect.appendChild(option);
+        console.log(`Added option for: ${port.path}`);
       });
       
       showNotification(`Found ${ports.length} COM port(s)`, 'success');
+      console.log('COM ports loaded successfully');
     } catch (error) {
       console.error('Error loading COM ports:', error);
+      console.error('Stack:', error.stack);
       comPortSelect.innerHTML = '<option value="">Error loading ports</option>';
       showNotification(`Failed to load COM ports: ${error.message}`, 'error');
     }
@@ -370,6 +397,7 @@ function initGraphPage() {
     console.log('Stopping data reception...');
     isReceivingData = false;
     isLogging = false;
+    isFirstThrustValue = true;  // Reset flag for next data session
     startBtn.disabled = false;
     stopBtn.disabled = true;
     tareBtn.disabled = false;
@@ -381,6 +409,11 @@ function initGraphPage() {
       clearInterval(dataRateInterval);
       dataRateInterval = null;
     }
+    
+    // Reset live display values to 0
+    liveThrustDisplay.textContent = '0.00';
+    liveTempDisplay.textContent = '0.0';
+    liveRpmDisplay.textContent = '0';
     
     window.electronAPI.stopDataListener();
     
@@ -602,15 +635,23 @@ function initGraphPage() {
       return;
     }
     
-    // Multiply thrust by 1000
+    // Multiply thrust by 1000, and additionally by 5 for the first value
+    let thrustValue = numValues[0] * 1000;
+    if (isFirstThrustValue) {
+      thrustValue *= 5;
+      isFirstThrustValue = false;
+      console.log('First thrust value multiplied by 5:', thrustValue);
+    }
+    
     const dataPoint = {
       timestamp: new Date(),
-      thrust: numValues[0] * 1000,  // Convert to grams
+      thrust: thrustValue,  // Convert to grams
       temp: numValues[1],
       rpm: numValues[2]
     };
     
     console.log('Valid data point:', dataPoint);
+    console.log('Thrust value for display:', dataPoint.thrust);
     
     // Only log data if logging is enabled
     if (isLogging) {
@@ -660,10 +701,18 @@ function initGraphPage() {
       return;
     }
     
-    let csvContent = "Timestamp,Thrust (g),Temperature (°C),RPM\n";
+    let csvContent = "Date-Time,Thrust (g),Temperature (°C),RPM\n";
     
     dataPoints.forEach(point => {
-      const timestamp = point.timestamp.toLocaleString();
+      // Format date and time in one column as YYYY-MM-DD HH:MM:SS
+      const date = point.timestamp;
+      const dateStr = date.getFullYear() + '-' + 
+                      String(date.getMonth() + 1).padStart(2, '0') + '-' + 
+                      String(date.getDate()).padStart(2, '0');
+      const timeStr = String(date.getHours()).padStart(2, '0') + ':' + 
+                      String(date.getMinutes()).padStart(2, '0') + ':' + 
+                      String(date.getSeconds()).padStart(2, '0');
+      const timestamp = `${dateStr} ${timeStr}`;
       csvContent += `${timestamp},${point.thrust.toFixed(2)},${point.temp.toFixed(1)},${point.rpm.toFixed(0)}\n`;
     });
     

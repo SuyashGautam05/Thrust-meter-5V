@@ -33,7 +33,8 @@
             "x64"
           ]
         }
-      ]
+      ],
+      "icon": "assets/logo.ico"
     },
     "nsis": {
       "oneClick": false,
